@@ -1,0 +1,15 @@
+# Secrets and Config
+.env
+*.log
+
+# Dependencies (Don't upload these; they are huge!)
+node_modules/
+venv/
+.venv
+bin/
+obj/
+
+# OS generated files
+.DS_Store
+Thumbs.db.env
+.env

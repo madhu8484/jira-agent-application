@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Backlog Dashboard</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: #f4f5f7; padding: 20px; max-width: 900px; margin: auto; }
+        
+        /* HEADER */
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        h1 { color: #172b4d; }
+        
+        .btn-main { background: #0052cc; color: white; padding: 12px 24px; border: none; border-radius: 4px; font-weight: bold; cursor: pointer; font-size: 16px; }
+        .btn-main:hover { background: #0065ff; }
+
+        /* TICKET CARD STYLE */
+        .ticket-card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 15px; border-left: 5px solid #0052cc; }
+        .ticket-header { display: flex; justify-content: space-between; margin-bottom: 10px; }
+        .ticket-key { font-weight: bold; color: #5e6c84; background: #ebecf0; padding: 4px 8px; border-radius: 3px; font-size: 12px; }
+        .ticket-summary { font-size: 18px; font-weight: 600; color: #172b4d; margin: 10px 0; }
+        .ticket-desc { color: #505f79; font-size: 14px; margin-bottom: 15px; white-space: pre-wrap; max-height: 100px; overflow: hidden; text-overflow: ellipsis; }
+
+        /* ACTION BUTTONS */
+        .actions { border-top: 1px solid #dfe1e6; padding-top: 15px; display: flex; gap: 10px; justify-content: flex-end; }
+        button { padding: 8px 16px; border: none; border-radius: 3px; cursor: pointer; font-weight: bold; }
+        .btn-approve { background: #e3fcef; color: #006644; }
+        .btn-approve:hover { background: #d3f9e4; }
+        .btn-reject { background: #ffebe6; color: #de350b; }
+        .btn-reject:hover { background: #ffbdad; }
+
+        .loader { text-align: center; margin-top: 50px; font-size: 18px; color: #5e6c84; display: none; }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1>Jira Backlog Refinement</h1>
+        <button class="btn-main" onclick="loadBacklog()">📂 Open Jira Backlog</button>
+    </div>
+
+    <div id="loader" class="loader">Fetching tickets from Jira...</div>
+    <div id="container">
+        <p style="text-align: center; color: #666; margin-top: 50px;">Click the blue button to load the backlog.</p>
+    </div>
+
+    <script>
+        async function loadBacklog() {
+            const container = document.getElementById('container');
+            const loader = document.getElementById('loader');
+            
+            // Clear current list and show loader
+            container.innerHTML = '';
+            loader.style.display = 'block';
+
+            try {
+                const res = await fetch('/api/backlog-list');
+                const data = await res.json();
+                loader.style.display = 'none';
+
+                if (data.success) {
+                    if (data.issues.length === 0) {
+                        container.innerHTML = "<h3 style='text-align:center;'>No Backlog items found!</h3>";
+                        return;
+                    }
+
+                    // Render each ticket
+                    data.issues.forEach(issue => {
+                        const card = document.createElement('div');
+                        card.className = 'ticket-card';
+                        card.id = `card-${issue.key}`;
+                        card.innerHTML = `
+                            <div class="ticket-header">
+                                <span class="ticket-key">${issue.key}</span>
+                            </div>
+                            <div class="ticket-summary">${issue.summary}</div>
+                            <div class="ticket-desc">${issue.description.substring(0, 150)}...</div>
+                            <div class="actions">
+                                <button class="btn-reject" onclick="reject('${issue.key}')">Reject</button>
+                                <button class="btn-approve" onclick="approve('${issue.key}', '${escapeHtml(issue.summary)}')">✅ Approve & Create Story</button>
+                            </div>
+                        `;
+                        container.appendChild(card);
+                    });
+                } else {
+                    alert("Error: " + data.error);
+                }
+            } catch (err) {
+                loader.style.display = 'none';
+                alert("Network Error: " + err.message);
+            }
+        }
+
+        async function approve(key, summary) {
+            const card = document.getElementById(`card-${key}`);
+            const btn = card.querySelector('.btn-approve');
+            btn.innerText = "Processing...";
+            btn.disabled = true;
+
+            try {
+                const res = await fetch('/api/approve', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ originalKey: key, originalSummary: summary })
+                });
+                const result = await res.json();
+
+                if (result.success) {
+                    card.style.borderLeft = "5px solid #36b37e"; // Green border
+                    card.innerHTML = `
+                        <h3 style="color: green; text-align: center;">✅ Created!</h3>
+                        <p style="text-align: center;">New Story: <strong>${result.key}</strong></p>
+                        <div style="text-align: center;">
+                            <a href="${result.link}" target="_blank" style="color: #0052cc;">Open in Jira</a>
+                        </div>
+                    `;
+                }
+            } catch (err) {
+                alert("Failed to create story");
+                btn.innerText = "Retry";
+                btn.disabled = false;
+            }
+        }
+
+        function reject(key) {
+            if(confirm("Remove this item from the view?")) {
+                const card = document.getElementById(`card-${key}`);
+                card.style.opacity = "0.5";
+                card.innerHTML = "<p style='text-align:center; padding:20px; color:red;'>❌ Rejected / Skipped</p>";
+                setTimeout(() => card.remove(), 1000);
+            }
+        }
+
+        function escapeHtml(text) {
+            return text
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+    </script>
+</body>
+</html>
